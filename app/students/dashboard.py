@@ -173,6 +173,11 @@ def get_exam_links():
 
     user_id = get_jwt_identity()
 
+    try:
+        user_id = int(user_id)
+    except (ValueError, TypeError):
+        return jsonify({"error": "Invalid user ID"}), 400
+
     # 🔥 student fetch
     student = Student.query.filter_by(user_id=user_id).first()
 
