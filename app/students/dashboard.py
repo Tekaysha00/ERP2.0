@@ -127,10 +127,25 @@ def get_live_classes():
     user_id = get_jwt_identity()
 
     # 🔥 student fetch karo
-    student = Student.query.filter_by(user_id=user_id).first()
+    user_id = get_jwt_identity()
 
-    if not student:
-        return jsonify({"error": "Student not found"}), 404
+try:
+    user_id = int(user_id)
+except (ValueError, TypeError):
+    return jsonify({
+        "success": False,
+        "message": "Invalid user ID"
+    }), 400
+
+student = Student.query.filter_by(
+    user_id=user_id
+).first()
+
+if not student:
+    return jsonify({
+        "success": False,
+        "message": "Student not found"
+    }), 404
 
     class_id = int(student.classname.split()[-1])
 
