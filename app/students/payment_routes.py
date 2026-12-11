@@ -304,10 +304,10 @@ def initiate_payment():
 
                 mode='payment',
 
-                success_url=( f"http://localhost:3000/payment-success?"
+                success_url=( f"https://steelops.vercel.app/payment-success?"
                              f"session_id={{CHECKOUT_SESSION_ID}}"),
 
-                cancel_url='http://localhost:3000/payment-cancel',
+                cancel_url='https://steelops.vercel.app/payment-cancel',
 
                 metadata={
 
