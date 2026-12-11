@@ -84,10 +84,9 @@ def get_notices():
 
     # ===== FETCH CLASSWISE NOTICES =====
 
-    notices = Notice.query.filter(
-        Notice.target == "student",
-        Notice.classname == student.classname
-    ).order_by(Notice.created_at.desc()).all()
+    notices = Notice.query.filter_by(
+    target="student"
+    ).order_by(Notice.id.desc()).all()
 
     # ===== DUMMY DATA =====
 
@@ -104,19 +103,28 @@ def get_notices():
 
     # ===== RESPONSE =====
 
-    data = []
+    student_class = str(student.classname).strip().lower()
 
-    for n in notices:
+data = []
+
+for n in notices:
+
+    notice_class = str(n.classname or "").strip().lower()
+
+    if notice_class == student_class:
 
         data.append({
             "id": n.id,
             "title": n.title,
             "message": n.message,
             "attachment": n.attachment,
-            "created_at": n.created_at.strftime("%Y-%m-%d %H:%M")
+            "created_at": (
+                n.created_at.strftime("%Y-%m-%d %H:%M")
+                if n.created_at else None
+            )
         })
 
-    return jsonify(data), 200
+return jsonify(data), 200
 
 
 # ============ view live class ======= 
