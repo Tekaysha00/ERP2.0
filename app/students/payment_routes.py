@@ -3,7 +3,8 @@ from flask_jwt_extended import jwt_required, get_jwt
 from app.models.fees_model import FeeRecord
 from app.models.student_model import Student
 from app import db
-import os
+import os, requests
+from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime
 from app.utils.helpers import format_classname
 
@@ -280,7 +281,38 @@ def initiate_payment():
 
             currency = "aed"
 
+            fx_response = requests.get(
+
+                "https://open.er-api.com/v6/latest/INR",
+                timeout=10
+            )
+
+            fx_response.raise_for_status()
+
+            fx_data = fx_response.json()
+
+            if fx_data.get("result") != "success":
+                raise Exception("Currency exchange rate unavailable")
+
+            exchange_rate = Decimal(
+                str(fx_data["rates"]["AED"])
+            )
+
+            # Convert INR amount to AED
+            inr_amount = Decimal(str(total_amount))
+
+            aed_amount = (
+                inr_amount * exchange_rate
+            ).quantize(
+                Decimal("0.01"),
+                rounding=ROUND_HALF_UP
+            )
+
+            # Stripe amount in fils (1 AED = 100 fils)
+            stripe_amount = int(aed_amount * 100)
+
             session = stripe.checkout.Session.create(
+            
 
                 payment_method_types=['card'],
 
@@ -294,9 +326,7 @@ def initiate_payment():
                             'name': f'School Fee - {month}'
                         },
 
-                        'unit_amount': int(
-                            total_amount * 100
-                        ),
+                        'unit_amount': stripe_amount,
                     },
 
                     'quantity': 1,
@@ -315,7 +345,13 @@ def initiate_payment():
 
                     "month": month,
 
-                    "payment_for": payment_for
+                    "payment_for": payment_for,
+
+                    "inr_amount": str(inr_amount),
+
+                    "aed_amount": str(aed_amount),
+
+                    "exchange_rate": str(exchange_rate)
                 }
             )
 
@@ -419,9 +455,21 @@ def initiate_payment():
             "session_id": gateway_order_id,
             "order_id": gateway_order_id,
 
-            "amount": total_amount,
+            "amount": (
+                float(aed_amount)
+                if payment_for == "uae"
+                else float(total_amount)
+            ),
+
+            "inr_amount": float(total_amount),
 
             "currency": currency,
+
+            "exchange_rate": (
+                float(exchange_rate)
+                if payment_for == "uae"
+                else None
+            ),
 
             "screenshot": screenshot_path,
 
