@@ -307,7 +307,7 @@ def initiate_payment():
                 success_url=( f"https://steelops.vercel.app/payment-success?"
                              f"session_id={{CHECKOUT_SESSION_ID}}"),
 
-                cancel_url='https://steelops.vercel.app/payment-cancel',
+                cancel_url='https://steelops.vercel.app/payment1',
 
                 metadata={
 
