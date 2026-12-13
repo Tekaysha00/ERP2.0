@@ -23,9 +23,9 @@ from app.models.homework_model import Homework
 
 import uuid
 
-def generate_meeting_link(class_id):
-
-    room_id = f"school-erp-{class_id}-{uuid.uuid4().hex[:10]}"
+def generate_meeting_link(class_id, prefix="exam"):
+    unique_id = uuid.uuid4().hex[:6]
+    room_id = f"{prefix}-{class_id}-{unique_id}"
 
     return f"https://meet.jit.si/{room_id}"
 
@@ -230,58 +230,82 @@ def get_my_issues(teacher_id):
 
 
 
+
 @teacher_dashboard_bp.route('/generate-exam-link', methods=['POST'])
 @jwt_required()
 def generate_exam():
 
+    # 1. JWT ROLE CHECK
     claims = get_jwt()
 
     if claims.get("role") not in ["teacher", "staff"]:
         return jsonify({
+            "success": False,
             "error": "Only teachers allowed"
         }), 403
 
+    # 2. GET TEACHER ID
     try:
         teacher_id = int(get_jwt_identity())
     except (ValueError, TypeError):
         return jsonify({
+            "success": False,
             "error": "Invalid teacher ID"
         }), 400
 
+    # 3. GET REQUEST DATA
     data = request.get_json(silent=True) or {}
 
-    # Validate class_id and subject
     class_id_value = data.get("class_id")
     subject_value = data.get("subject")
 
+    # 4. VALIDATE CLASS ID
     if class_id_value is None or str(class_id_value).strip() == "":
-        return jsonify({"error": "class_id is required"}), 400
-
-    if subject_value is None or not str(subject_value).strip():
-        return jsonify({"error": "subject is required"}), 400
-
-    # Accept both start_time and exam_time
-    exam_time_str = data.get("start_time") or data.get("exam_time")
-
-    if not exam_time_str:
-        return jsonify({"error": "exam_time is required"}), 400
+        return jsonify({
+            "success": False,
+            "error": "class_id is required"
+        }), 400
 
     try:
         class_id = int(str(class_id_value).strip())
     except (ValueError, TypeError):
-        return jsonify({"error": "Invalid class_id"}), 400
+        return jsonify({
+            "success": False,
+            "error": "Invalid class_id. Must be an integer."
+        }), 400
+
+    # 5. VALIDATE SUBJECT
+    if subject_value is None or not str(subject_value).strip():
+        return jsonify({
+            "success": False,
+            "error": "subject is required"
+        }), 400
 
     subject = str(subject_value).strip()
 
+    # 6. ACCEPT BOTH TIME FIELD NAMES
+    exam_time_str = (
+        data.get("start_time") or data.get("exam_time")
+    )
+
+    if exam_time_str is None or str(exam_time_str).strip() == "":
+        return jsonify({
+            "success": False,
+            "error": "exam_time is required"
+        }), 400
+
+    # 7. PARSE DATETIME
     try:
         exam_time = datetime.fromisoformat(
             str(exam_time_str).strip()
         )
     except (ValueError, TypeError):
         return jsonify({
+            "success": False,
             "error": "Invalid date format. Use YYYY-MM-DDTHH:MM:SS"
         }), 400
 
+    # 8. CHECK DUPLICATE EXAM
     try:
         existing = ExamLink.query.filter_by(
             class_id=class_id,
@@ -291,18 +315,21 @@ def generate_exam():
 
         if existing:
             return jsonify({
+                "success": False,
                 "error": "Exam already scheduled"
             }), 400
 
-        link = generate_meeting_link(
+        # 9. GENERATE JITSI LINK
+        exam_link = generate_meeting_link(
             class_id,
             prefix="exam"
         )
 
+        # 10. CREATE EXAM
         exam = ExamLink(
             class_id=class_id,
             subject=subject,
-            exam_link=link,
+            exam_link=exam_link,
             exam_time=exam_time,
             teacher_id=teacher_id
         )
@@ -310,6 +337,7 @@ def generate_exam():
         db.session.add(exam)
         db.session.commit()
 
+        # 11. SUCCESS RESPONSE
         return jsonify({
             "success": True,
             "message": "Exam link generated successfully",
@@ -317,6 +345,7 @@ def generate_exam():
                 "id": exam.id,
                 "class_id": exam.class_id,
                 "subject": exam.subject,
+                "title": f"Class {exam.class_id} - {exam.subject}",
                 "link": exam.exam_link,
                 "time": exam.exam_time.isoformat(),
                 "teacher_id": exam.teacher_id
@@ -325,12 +354,16 @@ def generate_exam():
 
     except Exception:
         db.session.rollback()
-        current_app.logger.exception("Exam link generation failed")
+
+        current_app.logger.exception(
+            "Exam link generation failed"
+        )
 
         return jsonify({
             "success": False,
             "error": "Failed to generate exam link"
         }), 500
+
 
 
 
