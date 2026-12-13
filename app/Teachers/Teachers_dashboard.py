@@ -23,7 +23,7 @@ from app.models.homework_model import Homework
 
 import uuid
 
-def generate_meeting_link(class_id, prefix="exam"):
+def generate_meeting_link(class_id, prefix="class"):
     unique_id = uuid.uuid4().hex[:6]
     room_id = f"{prefix}-{class_id}-{unique_id}"
 
