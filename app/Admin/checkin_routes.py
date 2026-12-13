@@ -140,7 +140,21 @@ def upload_admit():
 
     # ---------- form data ----------
     file = request.files.get('file')
-    student_id = request.form.get('student_id')
+    # Accept both integer and string student_id
+raw_student_id = request.form.get('student_id')
+
+try:
+    student_id = int(raw_student_id)
+except (TypeError, ValueError):
+    return jsonify({
+        'error': 'Invalid student_id'
+    }), 400
+
+if student_id <= 0:
+    return jsonify({
+        'error': 'Invalid student_id'
+    }), 400
+ 
     exam_name = (request.form.get('exam_name') or 'Term 1').strip().title()
     score = request.form.get('score')
 
