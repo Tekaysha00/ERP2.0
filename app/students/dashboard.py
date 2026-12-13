@@ -171,6 +171,7 @@ def get_live_classes():
 
 # ============ exam link ========= 
 
+
 @student_dashboard_bp.route('/exam-links', methods=['GET'])
 @jwt_required()
 def get_exam_links():
@@ -182,27 +183,45 @@ def get_exam_links():
     except (ValueError, TypeError):
         return jsonify({"error": "Invalid user ID"}), 400
 
-    # 🔥 student fetch
-    student = Student.query.filter_by(user_id=user_id).first()
+    student = Student.query.filter_by(
+        user_id=user_id
+    ).first()
 
     if not student:
         return jsonify({"error": "Student not found"}), 404
 
-    class_id = int(student.classname.split()[-1])
+    try:
+        class_id = int(student.classname.split()[-1])
+    except Exception as e:
+        return jsonify({
+            "error": "Invalid classname",
+            "classname": student.classname,
+            "details": str(e)
+        }), 400
 
-    exams = ExamLink.query.filter_by(class_id=class_id).all()
+    # DEBUG: Fetch all exams without class filter
+    all_exams = ExamLink.query.all()
 
-    # 🔥 dummy fallback
-    if not exams:
-        return jsonify([
-            {
-                "id": 1,
-                "class_id": class_id,
-                "subject": "Science",
-                "link": "https://dummy-exam-link.com",
-                "time": "2026-01-11 11:00"
-            }
-        ]), 200
+    print("========== EXAM DEBUG ==========")
+    print("Student User ID:", user_id)
+    print("Student ID:", student.id)
+    print("Student Classname:", student.classname)
+    print("Extracted Class ID:", class_id)
+    print("Total Exams:", len(all_exams))
+
+    for exam in all_exams:
+        print(
+            "Exam ID:", exam.id,
+            "Class ID:", exam.class_id,
+            "Subject:", exam.subject
+        )
+
+    print("================================")
+
+    # TEMPORARY: Remove class filter
+    exams = ExamLink.query.order_by(
+        ExamLink.exam_time.desc()
+    ).all()
 
     return jsonify([
         {
@@ -210,10 +229,14 @@ def get_exam_links():
             "class_id": e.class_id,
             "subject": e.subject,
             "link": e.exam_link,
-            "time": e.exam_time.strftime("%Y-%m-%d %H:%M")
+            "time": (
+                e.exam_time.strftime("%Y-%m-%d %H:%M")
+                if e.exam_time else None
+            )
         }
         for e in exams
     ]), 200
+
 
 
 # ====== issue raise ====== 
