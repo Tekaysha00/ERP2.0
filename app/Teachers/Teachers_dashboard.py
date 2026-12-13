@@ -21,6 +21,13 @@ from app.models.notice_model import Notice
 #homewrk
 from app.models.homework_model import Homework
 
+import uuid
+
+def generate_meeting_link(class_id):
+
+    room_id = f"school-erp-{class_id}-{uuid.uuid4().hex[:10]}"
+
+    return f"https://meet.jit.si/{room_id}"
 
 
 
@@ -82,6 +89,13 @@ def create_live_class():
 
     data = request.get_json()
 
+    try:
+        class_id = int(data.get('class_id'))
+    except (ValueError, TypeError):
+        return jsonify({
+            "error": "Invalid class_id. Must be an integer."
+        }), 400
+
     # ✅ VALIDATION
     required_fields = ['class_id', 'subject', 'start_time']
 
@@ -104,7 +118,7 @@ def create_live_class():
 
     # 🚫 DUPLICATE CHECK
     existing = LiveClass.query.filter_by(
-        class_id=data['class_id'],
+        class_id=class_id,
         start_time=start_time
     ).first()
 
@@ -114,17 +128,15 @@ def create_live_class():
         }), 400
 
     # 🔗 AUTO MEETING LINK
-    meet_link = generate_meeting_link(
-        data['class_id']
-    )
+    meet_link = generate_meeting_link(class_id)
 
     # 💾 SAVE
     live_class = LiveClass(
-        class_id=data['class_id'],
+        class_id=class_id,
         subject=data['subject'],
         meeting_link=meet_link,
         start_time=start_time,
-        teacher_id=teacher_id
+        teacher_id=int(teacher_id)
     )
 
     db.session.add(live_class)
@@ -339,7 +351,7 @@ def get_my_live_classes():
     # CHANGE THIS
     teacher_id = get_jwt_identity()
 
-    cutoff_time = datetime.utcnow() - timedelta(hours=24)
+    cutoff_time = datetime.utcnow() - timedelta(hours=12)
 
     classes = LiveClass.query.filter(
         LiveClass.teacher_id == teacher_id,
