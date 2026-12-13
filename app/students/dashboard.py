@@ -120,36 +120,39 @@ def get_notices():
 
 
 # ============ view live class ======= 
+
 @student_dashboard_bp.route('/live-classes-view', methods=['GET'])
 @jwt_required()
 def get_live_classes():
 
     user_id = get_jwt_identity()
 
-    try:
-        user_id = int(user_id)
-    except (ValueError, TypeError):
-        return jsonify({"error": "Invalid user ID"}), 400
-
-    # 🔥 student fetch karo
-    student = Student.query.filter_by(user_id=user_id).first()
+    student = Student.query.filter_by(
+        user_id=int(user_id)
+    ).first()
 
     if not student:
         return jsonify({"error": "Student not found"}), 404
 
-    class_id = int(student.classname.split()[-1])
+    try:
+        class_id = int(student.classname.split()[-1])
+    except Exception as e:
+        return jsonify({
+            "error": "Class ID extraction failed",
+            "classname": student.classname,
+            "details": str(e)
+        }), 400
 
-    cutoff_time = datetime.utcnow() - timedelta(hours=24)
-
-    
-    classes = LiveClass.query.filter(
-        LiveClass.class_id == class_id,
-        LiveClass.start_time >= cutoff_time
+    # TEMPORARY: No time filter
+    classes = LiveClass.query.filter_by(
+        class_id=class_id
     ).order_by(
         LiveClass.start_time.desc()
     ).all()
 
-  
+    print("Student Class:", student.classname)
+    print("Extracted Class ID:", class_id)
+    print("Total Live Classes:", len(classes))
 
     return jsonify([
         {
@@ -157,10 +160,11 @@ def get_live_classes():
             "class_id": c.class_id,
             "subject": c.subject,
             "link": c.meeting_link,
-            "time": c.start_time.strftime("%Y-%m-%d %H:%M")
+            "time": c.start_time.isoformat()
         }
         for c in classes
-    ]), 200    
+    ]), 200
+
 
 
 
