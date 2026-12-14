@@ -566,7 +566,7 @@ def get_teacher_issues():
                 "error": "Only teacher allowed"
             }), 403
 
-        # Get teacher ID
+        # Get teacher ID (String or Integer)
         teacher_id = claims.get("teacher_id") or get_jwt_identity()
 
         try:
@@ -577,9 +577,9 @@ def get_teacher_issues():
             }), 400
 
         # Fetch issues
-        issues = Issue.query.filter_by(
-            receiver_id=teacher_id,
-            receiver_role="teacher"
+        issues = Issue.query.filter(
+            Issue.receiver_id == teacher_id,
+            Issue.receiver_role == "teacher"
         ).order_by(
             Issue.created_at.desc()
         ).all()
