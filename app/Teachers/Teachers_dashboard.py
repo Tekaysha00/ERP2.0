@@ -554,22 +554,38 @@ def get_notices():
 
 # ======== issue view by student =====
 
+
 @teacher_dashboard_bp.route('/students-issue', methods=['GET'])
 @jwt_required()
 def get_teacher_issues():
     try:
-        teacher_id = get_jwt_identity()
         claims = get_jwt()
 
-        if claims.get("role") != "teacher":
-            return jsonify({"error": "Only teacher allowed"}), 403
+        if claims.get("role") not in ["teacher", "staff"]:
+            return jsonify({
+                "error": "Only teacher allowed"
+            }), 403
 
+        # Get teacher ID
+        teacher_id = claims.get("teacher_id") or get_jwt_identity()
+
+        try:
+            teacher_id = int(teacher_id)
+        except (TypeError, ValueError):
+            return jsonify({
+                "error": "Invalid teacher ID"
+            }), 400
+
+        # Fetch issues
         issues = Issue.query.filter_by(
             receiver_id=teacher_id,
             receiver_role="teacher"
-        ).order_by(Issue.created_at.desc()).all()
+        ).order_by(
+            Issue.created_at.desc()
+        ).all()
 
         data = []
+
         for issue in issues:
             data.append({
                 "id": issue.id,
@@ -579,13 +595,17 @@ def get_teacher_issues():
                 "message": issue.message,
                 "status": issue.status,
                 "attachment": issue.attachment,
-                "created_at": issue.created_at
+                "created_at": (
+                    issue.created_at.strftime("%Y-%m-%d %H:%M")
+                    if issue.created_at else None
+                )
             })
 
-        return jsonify(data)
+        return jsonify(data), 200
 
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
     
 
 # ======= view hw 
