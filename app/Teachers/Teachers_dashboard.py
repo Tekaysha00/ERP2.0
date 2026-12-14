@@ -500,6 +500,13 @@ def get_notices():
     user_id = get_jwt_identity()
 
     # Find logged-in teacher
+    try:
+        user_id = int(user_id)
+    except (TypeError, ValueError):
+        return jsonify({
+            "error": "Invalid user ID in token"
+        }), 400
+
     teacher = Teacher.query.filter_by(
         user_id=user_id
     ).first()
