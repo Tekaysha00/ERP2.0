@@ -405,44 +405,77 @@ def get_my_exams():
 
 
 # =========== live class links ===========
+ 
 @teacher_dashboard_bp.route('/my-live-classes', methods=['GET'])
 @jwt_required()
 def get_my_live_classes():
 
-    claims = get_jwt()
+    try:
+        # 1. GET JWT CLAIMS
+        claims = get_jwt()
 
-    if claims.get("role") not in ["teacher", "staff"]:
+        # 2. ROLE CHECK
+        if claims.get("role") not in ["teacher", "staff"]:
+            return jsonify({
+                "success": False,
+                "error": "Only teachers allowed"
+            }), 403
+
+        # 3. NORMALIZE TEACHER ID
+        identity = get_jwt_identity()
+
+        try:
+            teacher_id = int(str(identity).strip())
+        except (ValueError, TypeError):
+            return jsonify({
+                "success": False,
+                "error": "Invalid teacher ID"
+            }), 400
+
+        # 4. GET TIME FILTER
+        cutoff_time = datetime.utcnow() - timedelta(hours=12)
+
+        # 5. FETCH TEACHER LIVE CLASSES
+        classes = LiveClass.query.filter(
+            LiveClass.teacher_id == teacher_id,
+            LiveClass.start_time >= cutoff_time
+        ).order_by(
+            LiveClass.start_time.desc()
+        ).all()
+
+        # 6. PREPARE RESPONSE
+        result = []
+
+        for c in classes:
+            result.append({
+                "id": c.id,
+                "class_id": c.class_id,
+                "subject": c.subject,
+                "title": f"Class {c.class_id} - {c.subject}",
+                "link": c.meeting_link,
+                "time": c.start_time.strftime("%Y-%m-%d %H:%M"),
+                "teacher_id": c.teacher_id
+            })
+
+        # 7. SUCCESS RESPONSE
         return jsonify({
-            "error": "Only teachers allowed"
-        }), 403
+            "success": True,
+            "count": len(result),
+            "data": result
+        }), 200
 
-    # CHANGE THIS
-    teacher_id = get_jwt_identity()
+    except Exception:
+        db.session.rollback()
 
-    cutoff_time = datetime.utcnow() - timedelta(hours=12)
+        current_app.logger.exception(
+            "Get teacher live classes failed"
+        )
 
-    classes = LiveClass.query.filter(
-        LiveClass.teacher_id == teacher_id,
-        LiveClass.start_time >= cutoff_time
-    ).order_by(
-        LiveClass.start_time.desc()
-    ).all()
+        return jsonify({
+            "success": False,
+            "error": "Failed to fetch live classes"
+        }), 500
 
-    result = []
-
-    for c in classes:
-        result.append({
-            "id": c.id,
-            "class_id": c.class_id,
-            "subject": c.subject,
-            "link": c.meeting_link,
-            "time": c.start_time.strftime("%Y-%m-%d %H:%M")
-        })
-
-    return jsonify({
-        "success": True,
-        "data": result
-    }), 200
 
 
 # ======= notice - check for teacherr ===
