@@ -128,7 +128,7 @@ def create_live_class():
         }), 400
 
     # 🔗 AUTO MEETING LINK
-    meet_link = generate_meeting_link(class_id, prefix="class")
+    meet_link = generate_meeting_link(class_id)
 
     # 💾 SAVE
     live_class = LiveClass(
@@ -480,6 +480,7 @@ def get_my_live_classes():
 
 # ======= notice - check for teacherr ===
 
+
 @teacher_dashboard_bp.route('/notices', methods=['GET'])
 @jwt_required()
 def get_notices():
@@ -487,7 +488,7 @@ def get_notices():
     claims = get_jwt()
     role = claims.get("role")
 
-    # normalize role
+    # Normalize role
     if role == "staff":
         role = "teacher"
 
@@ -498,54 +499,51 @@ def get_notices():
 
     user_id = get_jwt_identity()
 
-    # logged in teacher
-    teacher = Teacher.query.filter_by(user_id=user_id).first()
+    # Find logged-in teacher
+    teacher = Teacher.query.filter_by(
+        user_id=user_id
+    ).first()
 
     if not teacher:
         return jsonify({
             "error": "Teacher not found"
         }), 404
 
-    # ===== FETCH NOTICES =====
-
-    notices = Notice.query.filter(
-        (Notice.target == "all") |
-        (
-            (Notice.target == "teacher") &
-            (Notice.teacher_id == teacher.id)
-        )
-    ).order_by(Notice.created_at.desc()).all()
-
-    # ===== DUMMY DATA =====
-
-    if not notices:
-
-        return jsonify([
-            {
-                "id": 1,
-                "title": "No Notices",
-                "message": "No notices available right now.",
-                "attachment": None,
-                "created_at": datetime.now().strftime("%Y-%m-%d %H:%M")
-            }
-        ])
-
-    # ===== RESPONSE =====
+    # Fetch all admin notices
+    notices = Notice.query.order_by(
+        Notice.created_at.desc()
+    ).all()
 
     filtered = []
 
     for n in notices:
 
-        filtered.append({
-            "id": n.id,
-            "title": n.title,
-            "message": n.message,
-            "target": n.target,
-            "attachment": n.attachment,
-            "created_at": n.created_at.strftime("%Y-%m-%d %H:%M")
-        })
+        # Show notices sent to all or specifically to this teacher
+        if (
+            n.target == "all"
+            or
+            (
+                n.target == "teacher"
+                and str(n.teacher_id) == str(teacher.id)
+            )
+        ):
+
+            filtered.append({
+                "id": n.id,
+                "title": n.title,
+                "message": n.message,
+                "target": n.target,
+                "classname": n.classname,
+                "teacher_id": n.teacher_id,
+                "attachment": n.attachment,
+                "created_at": (
+                    n.created_at.strftime("%Y-%m-%d %H:%M")
+                    if n.created_at else None
+                )
+            })
 
     return jsonify(filtered), 200
+
 
 # ======== issue view by student =====
 
