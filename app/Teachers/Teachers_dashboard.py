@@ -128,7 +128,7 @@ def create_live_class():
         }), 400
 
     # 🔗 AUTO MEETING LINK
-    meet_link = generate_meeting_link(class_id)
+    meet_link = generate_meeting_link(class_id, prefix="class")
 
     # 💾 SAVE
     live_class = LiveClass(
