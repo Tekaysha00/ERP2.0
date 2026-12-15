@@ -104,10 +104,12 @@ def get_all_teachers():
     return jsonify({'teachers': result})
 
 
+
 @attendance_bp.route('/get-attendance', methods=['GET'])
 @jwt_required()
 def get_attendance():
     claims = get_jwt()
+
     if claims.get("role") != "admin":
         return jsonify({'error': 'Admin access required'}), 403
 
@@ -115,20 +117,59 @@ def get_attendance():
     date_filter = request.args.get('date')
 
     query = TeacherAttendance.query
-    if month:
-        query = query.filter_by(month=month)
-    if date_filter:
-        query = query.filter_by(attendance_date=date_filter)
 
-    records = query.all()
-    data = []
-    for record in records:
-        teacher = Teacher.query.get(record.teacher_id)
-        data.append({
-            'id': record.teacher_id,
-            'name': teacher.fullName if teacher else 'Unknown',
-            'date': record.attendance_date.strftime("%Y-%m-%d"),
-            'month': record.month,
-            'status': record.status
-        })
-    return jsonify(data)
+    try:
+        # DATE FILTER
+        if date_filter:
+            try:
+                attendance_date = datetime.strptime(
+                    date_filter, "%Y-%m-%d"
+                ).date()
+            except ValueError:
+                return jsonify({
+                    "error": "Invalid date format. Use YYYY-MM-DD"
+                }), 400
+
+            query = query.filter(
+                TeacherAttendance.attendance_date == attendance_date
+            )
+
+        # MONTH FILTER
+        if month:
+            query = query.filter(
+                TeacherAttendance.month.ilike(month)
+            )
+
+        records = query.order_by(
+            TeacherAttendance.attendance_date.desc()
+        ).all()
+
+        data = []
+
+        for record in records:
+
+            # Fetch teacher details
+            teacher = Teacher.query.filter(
+                Teacher.id == int(record.teacher_id)
+            ).first()
+
+            data.append({
+                'id': record.teacher_id,
+                'name': teacher.fullName if teacher else 'Unknown',
+                'mobile': teacher.mobile if teacher else None,
+                'date': record.attendance_date.strftime("%Y-%m-%d"),
+                'month': record.month,
+                'status': record.status
+            })
+
+        return jsonify({
+            "total": len(data),
+            "attendance": data
+        }), 200
+
+    except Exception as e:
+        print("GET ATTENDANCE ERROR:", str(e))
+        return jsonify({
+            "error": str(e)
+        }), 500
+
