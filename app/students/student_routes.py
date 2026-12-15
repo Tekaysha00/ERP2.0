@@ -111,9 +111,16 @@ def download_assignment(filename):
 
 # ========= homework-upload ===========
 
+
 @student_bp_view.route('/upload-homework', methods=['POST'])
 @jwt_required()
 def upload_homework():
+
+    claims = get_jwt()
+
+    # Check student role
+    if claims.get("role") != "student":
+        return jsonify({"error": "Only students can upload homework"}), 403
 
     file = request.files.get('file')
     assignment_id = request.form.get('assignment_id')
@@ -121,8 +128,15 @@ def upload_homework():
     if not file or not allowed_file(file.filename):
         return jsonify({"error": "Invalid file"}), 400
 
-    # 🔐 Get student from JWT
+    # Get JWT identity and convert string to integer
     user_id = get_jwt_identity()
+
+    try:
+        user_id = int(user_id)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid user ID"}), 400
+
+    # Fetch student using INTEGER user_id
     student = Student.query.filter_by(user_id=user_id).first()
 
     if not student:
@@ -130,25 +144,29 @@ def upload_homework():
 
     filename = secure_filename(file.filename)
 
-    upload_folder = os.path.join('uploads/homework')
+    upload_folder = os.path.join('uploads', 'homework')
     os.makedirs(upload_folder, exist_ok=True)
 
     file_path = os.path.join(upload_folder, filename)
     file.save(file_path)
 
-    ext = filename.split('.')[-1].lower()
+    ext = filename.rsplit('.', 1)[1].lower()
+
     if ext in ['mp3', 'wav']:
         file_type = 'audio'
-    elif ext in ['mp4', 'mov','webm']:
+    elif ext in ['mp4', 'mov', 'webm']:
         file_type = 'video'
     else:
         file_type = 'pdf'
 
-    assignment_id = int(assignment_id) if assignment_id else None
+    try:
+        assignment_id = int(assignment_id) if assignment_id else None
+    except ValueError:
+        return jsonify({"error": "Invalid assignment ID"}), 400
 
     new_hw = Homework(
-        student_id=student.id,              
-        student_name=student.FullName,      
+        student_id=student.id,
+        student_name=student.FullName,
         file_url=file_path,
         assignment_id=assignment_id,
         file_type=file_type
@@ -160,7 +178,8 @@ def upload_homework():
     return jsonify({
         "message": "Homework uploaded successfully",
         "file_url": file_path
-    })
+    }), 201
+
 
 # ====== Teacher List For Homework Submit ======
 
