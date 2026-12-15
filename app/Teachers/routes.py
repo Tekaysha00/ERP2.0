@@ -477,41 +477,75 @@ def get_sections():
 
 
 # ---------- get_assignments endpoint (same tolerant matching) ----------
+
 @teacher_bp_view.route('/assignments/view', methods=['GET'])
 @jwt_required()
 def get_assignments():
-    teacher_id = get_jwt_identity()
-    raw = (request.args.get('classId') or "").strip()
-    section = (request.args.get('section') or "").strip()
+    try:
+        identity = get_jwt_identity()
+        teacher_id = int(identity)
 
-    if not raw or not section:
-        return jsonify({'error': 'classId and section are required'}), 400
+        raw = (request.args.get('classId') or "").strip()
+        section = (request.args.get('section') or "").strip()
 
-    class_num, normalized = parse_and_normalize_class(raw)
-    candidates = set([raw])
-    if normalized and class_num:
-        candidates.update({normalized, f"Class{class_num}", class_num})
-    candidates = {c for c in candidates if c}
+        if not raw or not section:
+            return jsonify({
+                "error": "classId and section are required"
+            }), 400
 
-    print("get_assignments - candidates for classname match:", candidates)
+        class_num, normalized = parse_and_normalize_class(raw)
 
-    assignments = Assignment.query.filter(
-        Assignment.teacher_id == teacher_id,
-        Assignment.section == section,
-        Assignment.classname.in_(list(candidates))
-    ).all()
+        if not class_num:
+            return jsonify({
+                "error": "Invalid classname"
+            }), 400
 
-    data = [{
-        "id": a.id,
-        "title": a.title,
-        "subject": a.subject,
-        "description": a.description,
-        "file_path": a.filename,
-        "classname": a.classname,
-        "section": a.section,
-    } for a in assignments]
+        # Fetch assignments for this teacher and section
+        assignments = Assignment.query.filter(
+            Assignment.teacher_id == teacher_id,
+            db.func.trim(
+                db.func.lower(Assignment.section)
+            ) == section.lower()
+        ).all()
 
-    return jsonify(data), 200
+        # Normalize classname before comparison
+        filtered_assignments = []
+
+        for a in assignments:
+            db_class_num, _ = parse_and_normalize_class(
+                a.classname or ""
+            )
+
+            if db_class_num == class_num:
+                filtered_assignments.append(a)
+
+        data = [{
+            "id": a.id,
+            "title": a.title,
+            "subject": a.subject,
+            "description": a.description,
+            "file_path": a.filename,
+            "classname": a.classname,
+            "section": a.section,
+        } for a in filtered_assignments]
+
+        print("DEBUG teacher_id:", teacher_id)
+        print("DEBUG requested class:", raw)
+        print("DEBUG normalized class:", normalized)
+        print("DEBUG requested section:", section)
+        print("DEBUG assignments found:", len(data))
+
+        return jsonify(data), 200
+
+    except Exception as e:
+        db.session.rollback()
+        print("GET ASSIGNMENTS ERROR:", str(e))
+
+        return jsonify({
+            "error": "Unable to fetch assignments",
+            "details": str(e)
+        }), 500
+
 
 
 
