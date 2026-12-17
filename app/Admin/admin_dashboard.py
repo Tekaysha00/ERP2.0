@@ -1,7 +1,8 @@
 from flask import Blueprint, jsonify, request
 from datetime import datetime
 from app.extensions import db
-from app.models import Student, Teacher, Salary
+from app.models import Student, Teacher
+from app.models.salary_model import Salary
 from sqlalchemy import func, case
 from app.models.student_model import StudentAttendance
 from app.models.Tattendance import TeacherAttendance
