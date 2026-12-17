@@ -324,11 +324,8 @@ def salary_overview():
 
     claims = get_jwt()
 
-    # ADMIN ONLY
     if claims.get("role") != "admin":
-        return jsonify({
-            "error": "Admin only"
-        }), 403
+        return jsonify({"error": "Admin only"}), 403
 
     try:
 
@@ -338,24 +335,30 @@ def salary_overview():
         current_year = now.year
 
         # =====================================
-        # ALL SALARY RECORDS
+        # FETCH ALL TEACHERS
         # =====================================
 
-        all_salary = Salary.query.all()
+        all_teachers = Teacher.query.all()
 
-        print("TOTAL SALARY RECORDS:", len(all_salary))
+        total_teachers = len(all_teachers)
 
         # =====================================
-        # CURRENT MONTH RECORDS
+        # FETCH CURRENT MONTH SALARIES
         # =====================================
 
-        salary_records = []
+        all_salary = Salary.query.order_by(
+            Salary.id.desc()
+        ).all()
 
-        for s in all_salary:
+        salary_by_teacher = {}
 
-            db_month = str(s.month or "").strip().lower()
+        for salary in all_salary:
 
-            db_year = s.year
+            db_month = str(
+                salary.month or ""
+            ).strip().lower()
+
+            db_year = salary.year
 
             if (
                 db_month == current_month
@@ -364,98 +367,81 @@ def salary_overview():
                     or int(db_year) == current_year
                 )
             ):
-                salary_records.append(s)
 
-        total_salary_records = len(salary_records)
-
-        # =====================================
-        # PAID RECORDS
-        # =====================================
-
-        paid_records = [
-            s for s in salary_records
-            if str(s.status or "").strip().lower() == "paid"
-        ]
-
-        paid_count = len(paid_records)
+                # Latest salary record for each teacher
+                if salary.teacher_id not in salary_by_teacher:
+                    salary_by_teacher[salary.teacher_id] = salary
 
         # =====================================
-        # UNPAID RECORDS - CURRENT MONTH
+        # PAID / DUE TEACHERS
         # =====================================
 
-        unpaid_records = [
-            s for s in salary_records
-            if str(s.status or "").strip().lower()
-            in ["unpaid", "due"]
-        ]
+        paid_teachers = []
+        unpaid_teachers = []
 
-        unpaid_count = len(unpaid_records)
+        total_paid_amount = 0
+        total_unpaid_amount = 0
+
+        for teacher in all_teachers:
+
+            salary = salary_by_teacher.get(teacher.id)
+
+            # No current month salary record = Due
+            if salary:
+
+                status = str(
+                    salary.status or ""
+                ).strip().lower()
+
+                amount = float(salary.amount or 0)
+
+            else:
+
+                status = "due"
+                amount = 0
+
+            teacher_data = {
+                "id": teacher.id,
+                "name": teacher.fullName,
+                "amount": amount,
+                "month": current_month,
+                "year": current_year,
+                "status": "Paid" if status == "paid" else "Due"
+            }
+
+            if status == "paid":
+
+                paid_teachers.append(teacher_data)
+
+                total_paid_amount += amount
+
+            else:
+
+                unpaid_teachers.append(teacher_data)
+
+                total_unpaid_amount += amount
+
+        # =====================================
+        # COUNTS
+        # =====================================
+
+        paid_count = len(paid_teachers)
+
+        unpaid_count = len(unpaid_teachers)
+
+        total_salary_records = total_teachers
 
         # =====================================
         # PERCENTAGES
         # =====================================
 
         paid_percent = round(
-            (paid_count / total_salary_records) * 100, 1
-        ) if total_salary_records else 0
+            (paid_count / total_teachers) * 100, 1
+        ) if total_teachers else 0
 
         unpaid_percent = round(
-            (unpaid_count / total_salary_records) * 100, 1
-        ) if total_salary_records else 0
-
-        # =====================================
-        # TOTAL AMOUNTS
-        # =====================================
-
-        total_paid_amount = sum(
-            float(s.amount or 0)
-            for s in paid_records
-        )
-
-        total_unpaid_amount = sum(
-            float(s.amount or 0)
-            for s in unpaid_records
-        )
-
-        # =====================================
-        # ALL MONTHS UNPAID TEACHERS
-        # =====================================
-
-        unpaid_teachers = []
-
-        all_unpaid_records = Salary.query.all()
-
-        for salary in all_unpaid_records:
-
-            status = str(
-                salary.status or ""
-            ).strip().lower()
-
-            if status not in ["unpaid", "due"]:
-                continue
-
-            teacher = Teacher.query.filter_by(
-                id=int(salary.teacher_id)
-            ).first()
-
-            unpaid_teachers.append({
-
-                "id": salary.teacher_id,
-
-                "name": (
-                    teacher.fullName
-                    if teacher else "Unknown Teacher"
-                ),
-
-                "amount": float(salary.amount or 0),
-
-                "month": salary.month,
-
-                "year": salary.year,
-
-                "status": salary.status
-
-            })
+            (unpaid_count / total_teachers) * 100, 1
+        ) if total_teachers else 0
 
         # =====================================
         # RESPONSE
@@ -468,6 +454,8 @@ def salary_overview():
             "current_month": current_month,
 
             "current_year": current_year,
+
+            "total_teachers": total_teachers,
 
             "total_salary_records": total_salary_records,
 
@@ -483,6 +471,8 @@ def salary_overview():
 
             "total_unpaid_amount": total_unpaid_amount,
 
+            "paid_teachers": paid_teachers,
+
             "unpaid_teachers": unpaid_teachers
 
         }), 200
@@ -494,11 +484,8 @@ def salary_overview():
         print("SALARY OVERVIEW ERROR:", str(e))
 
         return jsonify({
-
             "success": False,
-
             "error": str(e)
-
         }), 500
 
 
