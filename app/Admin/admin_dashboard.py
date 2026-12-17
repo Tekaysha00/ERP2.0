@@ -17,6 +17,8 @@ from flask import jsonify
 from flask_jwt_extended import jwt_required, get_jwt
 from sqlalchemy import func, case
 from datetime import datetime, timedelta
+from app.models.homework_model import Homework
+from app.models.assignment_model import Assignment
 
 
 
@@ -237,7 +239,11 @@ def attendance_overview():
             (s_present / s_total * 100), 1
         ) if s_total > 0 else 0
 
-        s_weekly.append(s_percent)
+        s_weekly.append({
+            "day": days[i],
+            "present_percent": s_percent,
+            "absent_percent": round(100 - s_percent, 1)
+        })
 
         s_total_present += s_present
         s_total_records += s_total
@@ -256,7 +262,11 @@ def attendance_overview():
             (t_present / t_total * 100), 1
         ) if t_total > 0 else 0
 
-        t_weekly.append(t_percent)
+        t_weekly.append({
+            "day": days[i],
+            "present_percent": t_percent,
+            "absent_percent": round(100 - t_percent, 1)
+        })
 
         t_total_present += t_present
         t_total_records += t_total
@@ -1011,3 +1021,5 @@ def get_all_issues():
 
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+    
+
