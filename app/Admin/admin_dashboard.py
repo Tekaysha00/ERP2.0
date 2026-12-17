@@ -16,7 +16,7 @@ import os
 from app.models.exam_link import ExamLink
 from flask import jsonify
 from flask_jwt_extended import jwt_required, get_jwt
-from sqlalchemy import func, case
+from sqlalchemy import func, case, and_, or_
 from datetime import datetime, timedelta
 from app.models.homework_model import Homework
 from app.models.assignment_model import Assignment
@@ -631,261 +631,305 @@ def admin_get_notices():
 
 # ============= FEE ANALYTICS ================ 
 
+
 @dashboard_bp.route('/analytics', methods=['GET'])
 @jwt_required()
 def fee_analytics():
 
     claims = get_jwt()
 
-    # 🔐 ADMIN ONLY
+    # ADMIN ONLY
     if claims.get("role") != "admin":
+        return jsonify({"error": "Admin only"}), 403
+
+    status = request.args.get('status', '').strip().lower()
+    month = request.args.get('month', '').strip()
+
+    if status not in ['', 'paid', 'unpaid']:
+        return jsonify({"error": "Invalid status"}), 400
+
+    try:
+
+        # =========================================
+        # 1. ALL FEE RECORDS
+        # =========================================
+
+        query = db.session.query(
+            FeeRecord,
+            Student.FullName,
+            Student.classname
+        ).join(
+            Student,
+            Student.id == FeeRecord.student_id
+        )
+
+        if month:
+            query = query.filter(
+                func.lower(FeeRecord.month) == month.lower()
+            )
+
+        if status == 'paid':
+            query = query.filter(
+                func.lower(FeeRecord.payment_status) == 'paid'
+            )
+
+        elif status == 'unpaid':
+            query = query.filter(
+                func.lower(FeeRecord.payment_status).in_(
+                    ['pending', 'due']
+                )
+            )
+
+        records = query.order_by(
+            FeeRecord.created_at.desc()
+        ).all()
+
+        table_data = []
+        total_amount = 0
+
+        for fee, student_name, classname in records:
+
+            amount = float(
+                fee.total_amount or 0
+            )
+
+            total_amount += amount
+
+            table_data.append({
+
+                "id": fee.id,
+                "student_id": fee.student_id,
+                "student_name": student_name,
+                "class": classname,
+                "month": fee.month,
+                "amount": amount,
+                "status": fee.payment_status,
+                "payment_date": (
+                    fee.payment_date.strftime("%d-%m-%Y")
+                    if fee.payment_date else "-"
+                ),
+                "approval_status": fee.approval_status
+
+            })
+
+        # =========================================
+        # 2. MONTHLY SUMMARY
+        # =========================================
+
+        summary_query = db.session.query(
+
+            FeeRecord.month,
+
+            func.sum(
+                FeeRecord.total_amount
+            ).label('total_amount'),
+
+            func.sum(
+                case(
+                    (
+                        func.lower(FeeRecord.payment_status) == 'paid',
+                        FeeRecord.total_amount
+                    ),
+                    else_=0
+                )
+            ).label('paid_amount'),
+
+            func.sum(
+                case(
+                    (
+                        func.lower(FeeRecord.payment_status).in_(
+                            ['pending', 'due']
+                        ),
+                        FeeRecord.total_amount
+                    ),
+                    else_=0
+                )
+            ).label('unpaid_amount'),
+
+            func.count(FeeRecord.id).label('total_students'),
+
+            func.sum(
+                case(
+                    (
+                        func.lower(FeeRecord.payment_status) == 'paid',
+                        1
+                    ),
+                    else_=0
+                )
+            ).label('paid_count'),
+
+            func.sum(
+                case(
+                    (
+                        func.lower(FeeRecord.payment_status).in_(
+                            ['pending', 'due']
+                        ),
+                        1
+                    ),
+                    else_=0
+                )
+            ).label('unpaid_count')
+
+        ).group_by(
+            FeeRecord.month
+        )
+
+        summary_records = summary_query.all()
+
+        monthly_summary = []
+
+        for row in summary_records:
+
+            monthly_summary.append({
+
+                "month": row.month,
+
+                "total_amount": float(
+                    row.total_amount or 0
+                ),
+
+                "paid_amount": float(
+                    row.paid_amount or 0
+                ),
+
+                "unpaid_amount": float(
+                    row.unpaid_amount or 0
+                ),
+
+                "total_students": int(
+                    row.total_students or 0
+                ),
+
+                "paid_count": int(
+                    row.paid_count or 0
+                ),
+
+                "unpaid_count": int(
+                    row.unpaid_count or 0
+                )
+
+            })
+
+        # =========================================
+        # 3. MONTH DETAILS
+        # =========================================
+
+        paid_students = []
+        unpaid_students = []
+
+        if month:
+
+            # All students with their selected month fee record
+            month_records = db.session.query(
+                Student,
+                FeeRecord
+            ).outerjoin(
+                FeeRecord,
+                and_(
+                    FeeRecord.student_id == Student.id,
+                    func.lower(FeeRecord.month) == month.lower()
+                )
+            ).all()
+
+            for student, fee in month_records:
+
+                # Fee amount
+                if fee:
+
+                    amount = float(
+                        fee.total_amount
+                        or (
+                            (fee.school_fee or 0)
+                            + (fee.sports_fee or 0)
+                            + (fee.other_fee or 0)
+                        )
+                        or 1700
+                    )
+
+                    payment_status = (
+                        fee.payment_status or 'Pending'
+                    ).lower()
+
+                else:
+
+                    # No payment record = unpaid
+                    amount = 1700
+                    payment_status = 'pending'
+
+                student_data = {
+
+                    "student_id": student.id,
+                    "student_name": student.FullName,
+                    "class": student.classname,
+                    "amount": amount,
+                    "month": month
+
+                }
+
+                # PAID
+                if payment_status == 'paid':
+
+                    student_data["status"] = "Paid"
+
+                    student_data["payment_date"] = (
+                        fee.payment_date.strftime("%d-%m-%Y")
+                        if fee and fee.payment_date else "-"
+                    )
+
+                    paid_students.append(student_data)
+
+                # UNPAID
+                else:
+
+                    student_data["status"] = "Unpaid"
+
+                    unpaid_students.append(student_data)
+
+        # =========================================
+        # 4. FINAL RESPONSE
+        # =========================================
+
         return jsonify({
-            "error": "Admin only"
-        }), 403
 
-    # =====================================================
-    # 🎯 FILTERS
-    # =====================================================
+            "success": True,
 
-    status = request.args.get('status', '').lower()
-    month = request.args.get('month')
+            "selected_month": month,
+            "selected_status": status,
 
-    # =====================================================
-    # 📊 MAIN QUERY
-    # =====================================================
+            "table_data": table_data,
 
-    query = db.session.query(
-        Payment.id,
-        Student.FullName.label('student_name'),
-        Student.classname.label('class_name'),
-        Payment.timestamp,
-        Payment.amount,
-        Payment.status,
-        Payment.month
-    ).join(
-        Student,
-        Student.id == Payment.student_id
-    )
+            "total_amount": total_amount,
 
-    # =====================================================
-    # ✅ STATUS FILTER
-    # =====================================================
+            "monthly_summary": monthly_summary,
 
-    if status in ['paid', 'unpaid']:
-        query = query.filter(
-            func.lower(Payment.status) == status
-        )
+            "month_detail": {
 
-    # =====================================================
-    # 📅 MONTH FILTER
-    # =====================================================
+                "paid_students": paid_students,
 
-    if month:
-        query = query.filter(
-            func.lower(Payment.month) == month.lower()
-        )
+                "unpaid_students": unpaid_students,
 
-    # =====================================================
-    # 📥 FETCH RECORDS
-    # =====================================================
+                "paid_count": len(paid_students),
 
-    records = query.order_by(
-        Payment.timestamp.desc()
-    ).all()
+                "unpaid_count": len(unpaid_students),
 
-    # =====================================================
-    # 📋 TABLE DATA
-    # =====================================================
+                "total_students": (
+                    len(paid_students) + len(unpaid_students)
+                )
 
-    table_data = []
-    total_amount = 0
+            }
 
-    for row in records:
+        }), 200
 
-        amount = float(row.amount or 0)
+    except Exception as e:
 
-        total_amount += amount
+        db.session.rollback()
 
-        table_data.append({
-            "id": row.id,
-            "student_name": row.student_name,
-            "class": row.class_name,
-            "time": row.timestamp.strftime("%I:%M %p") if row.timestamp else "-",
-            "amount": amount,
-            "status": row.status.capitalize(),
-            "month": row.month
-        })
+        print("FEE ANALYTICS ERROR:", str(e))
 
-    # =====================================================
-    # 📈 MONTHLY SUMMARY
-    # =====================================================
-
-    summary_query = db.session.query(
-
-        Payment.month,
-
-        func.sum(
-            Payment.amount
-        ).label('total_amount'),
-
-        func.sum(
-            case(
-                (Payment.status == 'paid', Payment.amount),
-                else_=0
-            )
-        ).label('paid_amount'),
-
-        func.sum(
-            case(
-                (Payment.status == 'unpaid', Payment.amount),
-                else_=0
-            )
-        ).label('unpaid_amount'),
-
-        func.count(
-            Payment.id
-        ).label('total_students'),
-
-        func.sum(
-            case(
-                (Payment.status == 'paid', 1),
-                else_=0
-            )
-        ).label('paid_count'),
-
-        func.sum(
-            case(
-                (Payment.status == 'unpaid', 1),
-                else_=0
-            )
-        ).label('unpaid_count')
-
-    ).group_by(
-        Payment.month
-    )
-
-    summary_records = summary_query.all()
-
-    monthly_summary = []
-
-    for row in summary_records:
-
-        monthly_summary.append({
-
-            "month": row.month,
-
-            "total_amount": float(
-                row.total_amount or 0
-            ),
-
-            "paid_amount": float(
-                row.paid_amount or 0
-            ),
-
-            "unpaid_amount": float(
-                row.unpaid_amount or 0
-            ),
-
-            "total_students": int(
-                row.total_students or 0
-            ),
-
-            "paid_count": int(
-                row.paid_count or 0
-            ),
-
-            "unpaid_count": int(
-                row.unpaid_count or 0
-            )
-        })
-
-    # =====================================================
-    # 👨‍🎓 MONTH DETAILS
-    # =====================================================
-
-    paid_students = []
-    unpaid_students = []
-
-    if month:
-
-        # ✅ PAID
-        paid_q = db.session.query(
-            Student.FullName,
-            Student.classname,
-            Payment.amount,
-            Payment.timestamp
-        ).join(
-            Student
-        ).filter(
-            func.lower(Payment.month) == month.lower(),
-            Payment.status == 'paid'
-        )
-
-        # ❌ UNPAID
-        unpaid_q = db.session.query(
-            Student.FullName,
-            Student.classname,
-            Payment.amount
-        ).join(
-            Student
-        ).filter(
-            func.lower(Payment.month) == month.lower(),
-            Payment.status == 'unpaid'
-        )
-
-        # =========================
-        # PAID STUDENTS
-        # =========================
-
-        for row in paid_q.all():
-
-            paid_students.append({
-                "student_name": row.FullName,
-                "class": row.classname,
-                "amount": float(row.amount or 0),
-                "time": row.timestamp.strftime("%I:%M %p") if row.timestamp else "-"
-            })
-
-        # =========================
-        # UNPAID STUDENTS
-        # =========================
-
-        for row in unpaid_q.all():
-
-            unpaid_students.append({
-                "student_name": row.FullName,
-                "class": row.classname,
-                "amount": float(row.amount or 0)
-            })
-
-    # =====================================================
-    # 🚀 FINAL RESPONSE
-    # =====================================================
-
-    return jsonify({
-
-        "success": True,
-
-        # 📋 TABLE
-        "table_data": table_data,
-
-        # 💰 TOTAL
-        "total_amount": total_amount,
-
-        # 🎯 FILTERS
-        "selected_status": status,
-        "selected_month": month,
-
-        # 📈 SUMMARY
-        "monthly_summary": monthly_summary,
-
-        # 👨‍🎓 DETAILS
-        "month_detail": {
-            "paid_students": paid_students,
-            "unpaid_students": unpaid_students
-        }
-
-    }), 200
+        return jsonify({
+            "success": False,
+            "error": str(e)
+        }), 500
 
 
 
