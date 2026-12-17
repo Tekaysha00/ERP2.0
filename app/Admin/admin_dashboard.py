@@ -324,156 +324,184 @@ def salary_overview():
 
     claims = get_jwt()
 
-    # 🔐 ADMIN ONLY
+    # ADMIN ONLY
     if claims.get("role") != "admin":
         return jsonify({
             "error": "Admin only"
         }), 403
 
-    current_month_num = str(datetime.now().month)
-    current_month_num_2 = datetime.now().strftime("%m")
-    current_month_short = datetime.now().strftime("%b").lower()
-    current_month_full = datetime.now().strftime("%B").lower()
+    try:
 
-    current_year = datetime.now().year
+        now = datetime.now()
 
-    month_filter = (
-        (func.lower(func.cast(Salary.month, db.String)) == current_month_short) |
-        (func.lower(func.cast(Salary.month, db.String)) == current_month_full) |
-        (func.cast(Salary.month, db.String) == current_month_num) |
-        (func.cast(Salary.month, db.String) == current_month_num_2)
-    )
+        current_month = now.strftime("%B").lower()
+        current_year = now.year
+
+        # =====================================
+        # ALL SALARY RECORDS
+        # =====================================
+
+        all_salary = Salary.query.all()
+
+        print("TOTAL SALARY RECORDS:", len(all_salary))
+
+        # =====================================
+        # CURRENT MONTH RECORDS
+        # =====================================
+
+        salary_records = []
+
+        for s in all_salary:
+
+            db_month = str(s.month or "").strip().lower()
+
+            db_year = s.year
+
+            if (
+                db_month == current_month
+                and (
+                    db_year is None
+                    or int(db_year) == current_year
+                )
+            ):
+                salary_records.append(s)
+
+        total_salary_records = len(salary_records)
+
+        # =====================================
+        # PAID RECORDS
+        # =====================================
+
+        paid_records = [
+            s for s in salary_records
+            if str(s.status or "").strip().lower() == "paid"
+        ]
+
+        paid_count = len(paid_records)
+
+        # =====================================
+        # UNPAID RECORDS - CURRENT MONTH
+        # =====================================
+
+        unpaid_records = [
+            s for s in salary_records
+            if str(s.status or "").strip().lower()
+            in ["unpaid", "due"]
+        ]
+
+        unpaid_count = len(unpaid_records)
+
+        # =====================================
+        # PERCENTAGES
+        # =====================================
+
+        paid_percent = round(
+            (paid_count / total_salary_records) * 100, 1
+        ) if total_salary_records else 0
+
+        unpaid_percent = round(
+            (unpaid_count / total_salary_records) * 100, 1
+        ) if total_salary_records else 0
+
+        # =====================================
+        # TOTAL AMOUNTS
+        # =====================================
+
+        total_paid_amount = sum(
+            float(s.amount or 0)
+            for s in paid_records
+        )
+
+        total_unpaid_amount = sum(
+            float(s.amount or 0)
+            for s in unpaid_records
+        )
+
+        # =====================================
+        # ALL MONTHS UNPAID TEACHERS
+        # =====================================
+
+        unpaid_teachers = []
+
+        all_unpaid_records = Salary.query.all()
+
+        for salary in all_unpaid_records:
+
+            status = str(
+                salary.status or ""
+            ).strip().lower()
+
+            if status not in ["unpaid", "due"]:
+                continue
+
+            teacher = Teacher.query.filter_by(
+                id=int(salary.teacher_id)
+            ).first()
+
+            unpaid_teachers.append({
+
+                "id": salary.teacher_id,
+
+                "name": (
+                    teacher.fullName
+                    if teacher else "Unknown Teacher"
+                ),
+
+                "amount": float(salary.amount or 0),
+
+                "month": salary.month,
+
+                "year": salary.year,
+
+                "status": salary.status
+
+            })
+
+        # =====================================
+        # RESPONSE
+        # =====================================
+
+        return jsonify({
+
+            "success": True,
+
+            "current_month": current_month,
+
+            "current_year": current_year,
+
+            "total_salary_records": total_salary_records,
+
+            "paid_count": paid_count,
+
+            "unpaid_count": unpaid_count,
+
+            "paid_percent": paid_percent,
+
+            "unpaid_percent": unpaid_percent,
+
+            "total_paid_amount": total_paid_amount,
+
+            "total_unpaid_amount": total_unpaid_amount,
+
+            "unpaid_teachers": unpaid_teachers
+
+        }), 200
+
+    except Exception as e:
+
+        db.session.rollback()
+
+        print("SALARY OVERVIEW ERROR:", str(e))
+
+        return jsonify({
+
+            "success": False,
+
+            "error": str(e)
+
+        }), 500
 
 
-
-    all_salary = Salary.query.all()
-    for s in all_salary:
-        print("MONTH:", s.month)
-        print("STATUS:", s.status)
-
-    # =====================================================
-    # 📊 CURRENT MONTH SALARY RECORDS
-    # =====================================================
-
-    salary_records = db.session.query(Salary).filter(
-        month_filter,
-        Salary.year == current_year
-    ).all()
-
-    total_salary_records = len(salary_records)
-
-    # =====================================================
-    # ✅ PAID COUNT
-    # =====================================================
-
-    paid_count = db.session.query(
-        func.count(Salary.id)
-    ).filter(
-        func.lower(Salary.status) == 'paid',
-        month_filter,
-        Salary.year == current_year
-    ).scalar() or 0
-
-    # =====================================================
-    # ❌ UNPAID COUNT
-    # =====================================================
-
-    unpaid_count = db.session.query(
-        func.count(Salary.id)
-    ).filter(
-        func.lower(Salary.status) == 'unpaid',
-        month_filter,
-        Salary.year == current_year
-    ).scalar() or 0
-
-    # =====================================================
-    # 📈 PERCENTAGES
-    # =====================================================
-
-    paid_percent = round(
-        (paid_count / total_salary_records) * 100,
-        1
-    ) if total_salary_records > 0 else 0
-
-    unpaid_percent = round(
-        (unpaid_count / total_salary_records) * 100,
-        1
-    ) if total_salary_records > 0 else 0
-
-    # =====================================================
-    # 👨‍🏫 UNPAID TEACHERS
-    # =====================================================
-
-    unpaid_salary_rows = Salary.query.filter(
-        func.lower(Salary.status) == 'unpaid',
-        month_filter,
-        Salary.year == current_year
-    ).all()
-        
-    unpaid_teachers = []
-
-    for salary in unpaid_salary_rows:
-
-        print("SALARY TEACHER ID:", salary.teacher_id)
-        
-        teacher = Teacher.query.filter_by(
-            id=salary.teacher_id
-         ).first()
-        
-        print("TEACHER DATA:", teacher)
-        
-        unpaid_teachers.append({
-            "id": salary.teacher_id,
-            "name": teacher.fullName if teacher else "Unknown Teacher",
-            "amount": float(salary.amount or 0)
-        })
-
-    print(unpaid_teachers)
-    
-
-    # =====================================================
-    # 💰 TOTAL PAID & UNPAID AMOUNT
-    # =====================================================
-
-    total_paid_amount = db.session.query(
-        func.sum(Salary.amount)
-    ).filter(
-        func.lower(Salary.status) == 'paid',
-        month_filter,
-        Salary.year == current_year
-    ).scalar() or 0
-
-    total_unpaid_amount = db.session.query(
-        func.sum(Salary.amount)
-    ).filter(
-        func.lower(Salary.status) == 'unpaid',
-        month_filter,
-        Salary.year == current_year
-    ).scalar() or 0
-
-    # =====================================================
-    # 🚀 RESPONSE
-    # =====================================================
-
-    return jsonify({
-        "success": True,
-
-        "current_month": current_month_full,
-        "current_year": current_year,
-
-        "total_salary_records": total_salary_records,
-
-        "paid_count": paid_count,
-        "unpaid_count": unpaid_count,
-
-        "paid_percent": paid_percent,
-        "unpaid_percent": unpaid_percent,
-
-        "total_paid_amount": float(total_paid_amount),
-        "total_unpaid_amount": float(total_unpaid_amount),
-
-        "unpaid_teachers": unpaid_teachers
-    }), 200
 
 
 
