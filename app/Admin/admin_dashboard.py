@@ -157,18 +157,21 @@ def attendance_overview():
     # =====================================================
 
     student_rows = db.session.query(
-        func.date(S_attendance.date).label("day"),
+        func.date(S_attendance.attendance_date).label("day"),
         func.count(S_attendance.id).label("total"),
         func.sum(
             case(
-                (S_attendance.status == 'present', 1),
+                (
+                    func.lower(func.trim(S_attendance.status)) == 'present',
+                    1
+                ),
                 else_=0
             )
         ).label("present")
     ).filter(
-        S_attendance.date >= start_of_week.date()
+        S_attendance.attendance_date >= start_of_week.date()
     ).group_by(
-        func.date(S_attendance.date)
+        func.date(S_attendance.attendance_date)
     ).all()
 
     student_map = {
@@ -188,7 +191,10 @@ def attendance_overview():
         func.count(TeacherAttendance.id).label("total"),
         func.sum(
             case(
-                (TeacherAttendance.status == 'present', 1),
+                (
+                    func.lower(func.trim(TeacherAttendance.status)) == 'present',
+                    1
+                ),
                 else_=0
             )
         ).label("present")
@@ -304,6 +310,7 @@ def attendance_overview():
             "weekly": t_weekly
         }
     })
+
 
 
 # ========== Salary Overview ===========
