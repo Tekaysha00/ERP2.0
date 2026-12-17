@@ -3,7 +3,7 @@ from datetime import datetime
 from app.extensions import db
 from app.models import Student, Teacher, Salary
 from sqlalchemy import func, case
-from app.models.attendance_model import S_attendance
+from app.models.student_model import StudentAttendance
 from app.models.Tattendance import TeacherAttendance
 from app.models.live_class import LiveClass
 from flask_jwt_extended import jwt_required, get_jwt_identity, get_jwt
@@ -134,6 +134,7 @@ def total_enrolled():
 # ATTENDANCE OVERVIEW (FULLY OPTIMIZED)
 # =========================================================
 
+
 @dashboard_bp.route('/attendance-overview', methods=['GET'])
 @jwt_required()
 def attendance_overview():
@@ -157,21 +158,21 @@ def attendance_overview():
     # =====================================================
 
     student_rows = db.session.query(
-        func.date(S_attendance.attendance_date).label("day"),
-        func.count(S_attendance.id).label("total"),
+        func.date(StudentAttendance.attendance_date).label("day"),
+        func.count(StudentAttendance.id).label("total"),
         func.sum(
             case(
                 (
-                    func.lower(func.trim(S_attendance.status)) == 'present',
+                    func.lower(func.trim(StudentAttendance.status)) == 'present',
                     1
                 ),
                 else_=0
             )
         ).label("present")
     ).filter(
-        S_attendance.attendance_date >= start_of_week.date()
+        StudentAttendance.attendance_date >= start_of_week.date()
     ).group_by(
-        func.date(S_attendance.attendance_date)
+        func.date(StudentAttendance.attendance_date)
     ).all()
 
     student_map = {
@@ -310,6 +311,7 @@ def attendance_overview():
             "weekly": t_weekly
         }
     })
+
 
 
 
