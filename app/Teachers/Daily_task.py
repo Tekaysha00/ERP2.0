@@ -14,43 +14,14 @@ staff_task_bp = Blueprint(
 )
 
 
-# =====================================
-# GET ALL CLASSES
-# =====================================
-
-@staff_task_bp.route("/task-classes", methods=["GET"])
-@jwt_required()
-def get_task_classes():
-
-    claims = get_jwt()
-
-    if claims.get("role") not in ["teacher", "staff"]:
-        return jsonify({
-            "success": False,
-            "message": "Access denied"
-        }), 403
-
-    classes = Class.query.order_by(Class.id.asc()).all()
-
-    return jsonify({
-        "success": True,
-        "classes": [
-            {
-                "id": c.id,
-                "name": c.name
-            }
-            for c in classes
-        ]
-    }), 200
-
 
 # =====================================
-# ADD DAILY TASK
+# ADD DAILY TASK API START HERE.
 # =====================================
 
 @staff_task_bp.route("/tasks", methods=["POST"])
 @jwt_required()
-def add_task():
+def manage_tasks():
 
     try:
         claims = get_jwt()
@@ -79,51 +50,86 @@ def add_task():
 
         data = request.get_json(silent=True) or {}
 
-        class_id = data.get("class_id")
-        header = (data.get("header") or "").strip()
-        description = (data.get("description") or "").strip()
+        action = data.get("action", "add")
 
-        if not class_id or not header or not description:
+        # =================================
+        # GET ALL CLASSES
+        # =================================
+
+        if action == "get_classes":
+
+            classes = Class.query.order_by(
+                Class.id.asc()
+            ).all()
+
+            return jsonify({
+                "success": True,
+                "classes": [
+                    {
+                        "id": c.id,
+                        "name": c.name
+                    }
+                    for c in classes
+                ]
+            }), 200
+
+        # =================================
+        # ADD DAILY TASK
+        # =================================
+
+        elif action == "add":
+
+            class_id = data.get("class_id")
+            header = (data.get("header") or "").strip()
+            description = (data.get("description") or "").strip()
+
+            if not class_id or not header or not description:
+                return jsonify({
+                    "success": False,
+                    "message": "Class, header and description are required"
+                }), 400
+
+            try:
+                class_id = int(class_id)
+            except (ValueError, TypeError):
+                return jsonify({
+                    "success": False,
+                    "message": "Invalid class ID"
+                }), 400
+
+            class_obj = Class.query.get(class_id)
+
+            if not class_obj:
+                return jsonify({
+                    "success": False,
+                    "message": "Class not found"
+                }), 404
+
+            task = StaffTask(
+                class_id=class_id,
+                teacher_id=teacher_id,
+                header=header,
+                description=description
+            )
+
+            db.session.add(task)
+            db.session.commit()
+
+            return jsonify({
+                "success": True,
+                "message": "Task added successfully",
+                "task": task.to_dict()
+            }), 201
+
+        else:
             return jsonify({
                 "success": False,
-                "message": "Class, header and description are required"
+                "message": "Invalid action"
             }), 400
-
-        try:
-            class_id = int(class_id)
-        except (ValueError, TypeError):
-            return jsonify({
-                "success": False,
-                "message": "Invalid class ID"
-            }), 400
-
-        class_obj = Class.query.get(class_id)
-
-        if not class_obj:
-            return jsonify({
-                "success": False,
-                "message": "Class not found"
-            }), 404
-
-        task = StaffTask(
-            class_id=class_id,
-            teacher_id=teacher_id,
-            header=header,
-            description=description
-        )
-
-        db.session.add(task)
-        db.session.commit()
-
-        return jsonify({
-            "success": True,
-            "message": "Task added successfully",
-            "task": task.to_dict()
-        }), 201
 
     except Exception as e:
         db.session.rollback()
-        print("ADD TASK ERROR:", str(e))
+        print("MANAGE TASK ERROR:", str(e))
 
         return jsonify({
             "success": False,
@@ -131,11 +137,12 @@ def add_task():
         }), 500
 
 
+
 # =====================================
 # GET / REVIEW DAILY TASKS
 # =====================================
 
-@staff_task_bp.route("/tasks", methods=["GET"])
+@staff_task_bp.route("/task", methods=["GET"])
 @jwt_required()
 def get_tasks():
 
@@ -183,7 +190,7 @@ def get_tasks():
 
 
 # =====================================
-# DELETE DAILY TASK
+# DELETE DAILY TASK gullu  
 # =====================================
 
 @staff_task_bp.route("/tasks/<int:task_id>", methods=["DELETE"])
