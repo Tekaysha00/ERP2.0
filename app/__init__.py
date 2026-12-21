@@ -5,6 +5,9 @@ from flask import Flask, request, jsonify
 from flask_cors import CORS
 from app.extensions import cache
 
+#reminder token
+import firebase_admin
+from firebase_admin import credentials
 
 from dotenv import load_dotenv
 load_dotenv()  # loads .env into os.environ (must be called before Config reads env)
@@ -31,6 +34,12 @@ from app.students.payment_routes import payment_bp
 from app.Admin.admin_dashboard import dashboard_bp
 from app.students.student_details import student_details_bp
 from app.Admin.notices import notices_bp
+from app.Admin.assignments_supervision import assignment_bp
+from app.utils.notification_rem import reminder_bp
+
+# == daily task ==
+from app.Teachers.Daily_task import staff_task_bp
+from app.students.Daily_performance import student_daily_bp
 
 # Ensure logging prints to console for CLI visibility
 logging.basicConfig(level=logging.DEBUG)
@@ -128,6 +137,13 @@ def create_app():
     jwt.init_app(app)
     cache.init_app(app)
 
+    # Firebase Initialization
+    if not firebase_admin._apps:
+        cred = credentials.Certificate(
+            "erp-1-e9e9f-firebase-adminsdk-fbsvc-3a66db653c.json"
+        )
+        firebase_admin.initialize_app(cred)
+
 
     # Register blueprints
     app.register_blueprint(admin_auth_bp)
@@ -148,6 +164,14 @@ def create_app():
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(student_details_bp)
     app.register_blueprint(notices_bp)
+    app.register_blueprint(assignment_bp)
+    app.register_blueprint(reminder_bp)
+
+# == daily task == 
+    app.register_blueprint(staff_task_bp)
+    app.register_blueprint(student_daily_bp)
+    
+    
 
     app.logger.debug("Blueprints registered.")
 
@@ -162,5 +186,7 @@ def create_app():
     @app.route('/')
     def home():
         return jsonify({"message": "Backend is running!"})
+    
+
 
     return app
