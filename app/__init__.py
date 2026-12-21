@@ -138,11 +138,16 @@ def create_app():
     cache.init_app(app)
 
     # Firebase Initialization
-    if not firebase_admin._apps:
-        cred = credentials.Certificate(
-            "erp-1-e9e9f-firebase-adminsdk-fbsvc-3a66db653c.json"
-        )
+    import json
+
+    firebase_json = os.environ.get("FIREBASE_CREDENTIALS")
+
+    if firebase_json and not firebase_admin._apps:
+        cred = credentials.Certificate(json.loads(firebase_json))
         firebase_admin.initialize_app(cred)
+
+    elif not firebase_json:
+        app.logger.warning("Firebase credentials missing")
 
 
     # Register blueprints
