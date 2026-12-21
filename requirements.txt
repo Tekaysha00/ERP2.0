@@ -12,3 +12,4 @@ gunicorn==21.2.0
 razorpay
 stripe==12.4.0
 firebase-admin
+psycopg[binary]
