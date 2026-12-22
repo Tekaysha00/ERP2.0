@@ -1,3 +1,4 @@
+
 from datetime import datetime
 from app.extensions import db
 
@@ -10,7 +11,8 @@ class StudentBehaviorMark(db.Model):
     student_id = db.Column(
         db.Integer,
         db.ForeignKey("students.id"),
-        nullable=False
+        nullable=False,
+        index=True
     )
 
     teacher_id = db.Column(
@@ -19,9 +21,15 @@ class StudentBehaviorMark(db.Model):
         nullable=False
     )
 
-    classname = db.Column(db.String(100), nullable=False)
+    classname = db.Column(
+        db.String(100),
+        nullable=False
+    )
 
-    remarks = db.Column(db.Text, nullable=False)
+    remarks = db.Column(
+        db.Text,
+        nullable=False
+    )
 
     created_at = db.Column(
         db.DateTime,
