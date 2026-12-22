@@ -281,7 +281,6 @@ def delete_task(task_id):
 
 # == marking == 
 
-
 @staff_task_bp.route("/behavior-mark", methods=["POST"])
 @jwt_required()
 def submit_behavior_mark():
@@ -291,39 +290,21 @@ def submit_behavior_mark():
         if claims.get("role") not in ["teacher", "staff"]:
             return jsonify({
                 "success": False,
-                "message": "Access denied"
+                "message": "Unauthorized"
             }), 403
 
-        # Teacher ID: string or integer
         try:
             teacher_id = int(str(claims.get("teacher_id")).strip())
-        except (ValueError, TypeError):
+            student_id = int(str(request.get_json().get("student_id")).strip())
+        except (ValueError, TypeError, AttributeError):
             return jsonify({
                 "success": False,
-                "message": "Invalid teacher ID"
+                "message": "Invalid teacher_id or student_id"
             }), 400
 
         data = request.get_json(silent=True) or {}
 
-        # Student ID: string or integer
-        try:
-            student_id = int(str(data.get("student_id")).strip())
-        except (ValueError, TypeError):
-            return jsonify({
-                "success": False,
-                "message": "Invalid student ID"
-            }), 400
-
         classname = str(data.get("classname") or "").strip()
-
-        try:
-            mark = float(data.get("mark"))
-        except (ValueError, TypeError):
-            return jsonify({
-                "success": False,
-                "message": "Invalid mark"
-            }), 400
-
         remarks = str(data.get("remarks") or "").strip()
 
         if not classname:
@@ -332,16 +313,13 @@ def submit_behavior_mark():
                 "message": "Classname required"
             }), 400
 
-        if not 0 <= mark <= 100:
+        if not remarks:
             return jsonify({
                 "success": False,
-                "message": "Mark must be between 0 and 100"
+                "message": "Remarks required"
             }), 400
 
-        # ==================================
-        # FETCH STUDENT LIKE GET_CLASSES
-        # ==================================
-
+        # Fetch students from selected class
         students = Student.query.filter(
             db.func.trim(Student.classname) == classname
         ).all()
@@ -359,28 +337,17 @@ def submit_behavior_mark():
                 "success": False,
                 "message": "Student not found in this class",
                 "requested_student_id": student_id,
-                "requested_class": classname,
-                "students_found": [
-                    {
-                        "id": str(s.id),
-                        "name": s.FullName,
-                        "classname": s.classname
-                    }
-                    for s in students
-                ]
+                "requested_class": classname
             }), 404
 
-        # ==================================
-        # CHECK TEACHER TASK FOR CLASS
-        # ==================================
-
+        # Check teacher task for selected class
         teacher_tasks = StaffTask.query.filter_by(
             teacher_id=teacher_id
         ).all()
 
         task_exists = any(
-            str(task.classname or "").strip().lower() == classname.lower()
-            for task in teacher_tasks
+            str(t.classname or "").strip().lower() == classname.lower()
+            for t in teacher_tasks
         )
 
         if not task_exists:
@@ -388,10 +355,6 @@ def submit_behavior_mark():
                 "success": False,
                 "message": "No task found for this class"
             }), 403
-
-        # ==================================
-        # SAVE BEHAVIOR MARK
-        # ==================================
 
         behavior = StudentBehaviorMark(
             student_id=student.id,
@@ -405,14 +368,14 @@ def submit_behavior_mark():
 
         return jsonify({
             "success": True,
-            "message": "Behavioral mark submitted successfully",
+            "message": "Behavior remarks submitted successfully",
             "data": behavior.to_dict()
         }), 201
 
     except Exception as e:
         db.session.rollback()
 
-        print("BEHAVIOR MARK ERROR:", str(e))
+        print("BEHAVIOR REMARK ERROR:", str(e))
 
         return jsonify({
             "success": False,
