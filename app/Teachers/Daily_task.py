@@ -393,26 +393,47 @@ def get_student_progress():
         claims = get_jwt()
 
         if claims.get("role") not in ["teacher", "staff"]:
-            return jsonify({"success": False, "message": "Unauthorized"}), 403
+            return jsonify({
+                "success": False,
+                "message": "Unauthorized"
+            }), 403
 
-        teacher_id = int(claims.get("teacher_id"))
+        try:
+            teacher_id = int(str(claims.get("teacher_id")).strip())
+            student_id = int(str(request.args.get("student_id")).strip())
+        except (ValueError, TypeError):
+            return jsonify({
+                "success": False,
+                "message": "Invalid teacher_id or student_id"
+            }), 400
 
         classname = (request.args.get("classname") or "").strip()
-        student_id = int(request.args.get("student_id"))
 
         if not classname:
-            return jsonify({"success": False, "message": "Classname required"}), 400
+            return jsonify({
+                "success": False,
+                "message": "Classname required"
+            }), 400
 
-        student = Student.query.filter_by(id=student_id).first()
+        student = Student.query.filter_by(
+            id=student_id
+        ).first()
 
-        if not student or (student.classname or "").strip() != classname:
-            return jsonify({"success": False, "message": "Student not found"}), 404
+        if not student or (
+            (student.classname or "").strip().lower() != classname.lower()
+        ):
+            return jsonify({
+                "success": False,
+                "message": "Student not found"
+            }), 404
 
         # Tasks created by this teacher for selected class
-        tasks = StaffTask.query.filter_by(
-            teacher_id=teacher_id,
-            classname=classname
-        ).order_by(StaffTask.created_at.desc()).all()
+        tasks = StaffTask.query.filter(
+            StaffTask.teacher_id == teacher_id,
+            db.func.trim(StaffTask.classname) == classname
+        ).order_by(
+            StaffTask.created_at.desc()
+        ).all()
 
         task_ids = [task.id for task in tasks]
 
@@ -422,10 +443,12 @@ def get_student_progress():
             completions = StudentTaskCompletion.query.filter(
                 StudentTaskCompletion.student_id == student_id,
                 StudentTaskCompletion.task_id.in_(task_ids),
-                StudentTaskCompletion.is_completed == True
+                StudentTaskCompletion.is_completed.is_(True)
             ).all()
 
-            completed_ids = {c.task_id for c in completions}
+            completed_ids = {
+                c.task_id for c in completions
+            }
 
         total_tasks = len(tasks)
         completed_tasks = len(completed_ids)
@@ -436,11 +459,11 @@ def get_student_progress():
             if total_tasks else 0
         )
 
-        # Latest behavioral mark
-        behavior = StudentBehaviorMark.query.filter_by(
-            student_id=student_id,
-            teacher_id=teacher_id,
-            classname=classname
+        # Latest behavioral remarks (NO MARK)
+        behavior = StudentBehaviorMark.query.filter(
+            StudentBehaviorMark.student_id == student_id,
+            StudentBehaviorMark.teacher_id == teacher_id,
+            db.func.trim(StudentBehaviorMark.classname) == classname
         ).order_by(
             StudentBehaviorMark.created_at.desc(),
             StudentBehaviorMark.id.desc()
@@ -448,32 +471,47 @@ def get_student_progress():
 
         return jsonify({
             "success": True,
+
             "student": {
                 "id": student.id,
                 "name": student.FullName,
                 "classname": student.classname
             },
+
             "progress": {
                 "total_tasks": total_tasks,
                 "completed_tasks": completed_tasks,
                 "pending_tasks": pending_tasks,
                 "percentage": percentage
             },
-            "behavioral_mark": behavior.to_dict() if behavior else None,
+
+            "behavioral_remarks": (
+                behavior.to_dict() if behavior else None
+            ),
+
             "tasks": [
                 {
                     "id": task.id,
                     "header": task.header,
                     "description": task.description,
                     "completed": task.id in completed_ids,
-                    "created_at": task.created_at.isoformat() if task.created_at else None
+                    "created_at": (
+                        task.created_at.isoformat()
+                        if task.created_at else None
+                    )
                 }
                 for task in tasks
             ]
         }), 200
 
     except (ValueError, TypeError):
-        return jsonify({"success": False, "message": "Invalid student_id"}), 400
+        return jsonify({
+            "success": False,
+            "message": "Invalid student_id"
+        }), 400
 
     except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
