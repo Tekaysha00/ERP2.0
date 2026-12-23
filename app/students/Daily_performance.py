@@ -68,14 +68,26 @@ def get_daily_performance():
             selected_date = date.today()
 
         # Student's class
-        class_id = student.class_id
+        classname = student.classname
+
+        start_datetime = datetime.combine(
+            selected_date,
+            datetime.min.time()
+        )
+
+        end_datetime = datetime.combine(
+            selected_date,
+            datetime.max.time()
+        )
+
 
         # Fetch tasks for selected date and class
-        tasks = StaffTask.query.filter_by(
-            class_id=class_id,
-            task_date=selected_date
+        tasks = StaffTask.query.filter(
+            StaffTask.classname == classname,
+            StaffTask.created_at >= start_datetime,
+            StaffTask.created_at <= end_datetime
         ).order_by(
-            StaffTask.id.asc()
+        StaffTask.id.asc()
         ).all()
 
         task_ids = [task.id for task in tasks]
@@ -135,7 +147,6 @@ def get_daily_performance():
 # =====================================
 # COMPLETE TASK
 # =====================================
-
 @student_daily_bp.route(
     "/daily-performance/<int:task_id>/complete",
     methods=["POST"]
@@ -154,7 +165,7 @@ def complete_daily_task(task_id):
 
         student_id = claims.get("student_id")
 
-        if student_id is None:
+        if not student_id:
             return jsonify({
                 "success": False,
                 "message": "Student ID not found"
@@ -185,29 +196,38 @@ def complete_daily_task(task_id):
         else:
             task_date = date.today()
 
-        # Check task belongs to student's class and selected date
+        # Check task belongs to student's class and date
         task = StaffTask.query.filter_by(
             id=task_id,
-            class_id=student.class_id,
+            classname=student.classname,
             task_date=task_date
         ).first()
 
         if not task:
             return jsonify({
                 "success": False,
-                "message": "Task not found for this class and date"
+                "message": "Task not found"
             }), 404
 
+        # Find existing completion
         completion = StudentTaskCompletion.query.filter_by(
             student_id=student.id,
             task_id=task.id,
             task_date=task_date
         ).first()
 
+        # TOGGLE STATUS
         if completion:
-            completion.is_completed = True
-            completion.completed_at = datetime.utcnow()
+
+            completion.is_completed = not completion.is_completed
+
+            if completion.is_completed:
+                completion.completed_at = datetime.utcnow()
+            else:
+                completion.completed_at = None
+
         else:
+
             completion = StudentTaskCompletion(
                 student_id=student.id,
                 task_id=task.id,
@@ -218,18 +238,54 @@ def complete_daily_task(task_id):
 
             db.session.add(completion)
 
+        db.session.flush()
+
+        # Calculate updated performance
+        tasks = StaffTask.query.filter_by(
+            classname=student.classname,
+            task_date=task_date
+        ).all()
+
+        completions = StudentTaskCompletion.query.filter_by(
+            student_id=student.id,
+            task_date=task_date,
+            is_completed=True
+        ).all()
+
+        completed_ids = {
+            item.task_id for item in completions
+        }
+
+        total_tasks = len(tasks)
+        completed_tasks = len(completed_ids)
+
+        pending_tasks = total_tasks - completed_tasks
+
+        percentage = (
+            round((completed_tasks / total_tasks) * 100, 2)
+            if total_tasks else 0
+        )
+
         db.session.commit()
 
         return jsonify({
             "success": True,
-            "message": "Task completed successfully"
+            "message": "Task status updated successfully",
+            "task_id": task.id,
+            "is_completed": completion.is_completed,
+            "total_tasks": total_tasks,
+            "completed_tasks": completed_tasks,
+            "pending_tasks": pending_tasks,
+            "percentage": percentage
         }), 200
 
     except Exception as e:
+
         db.session.rollback()
-        print("COMPLETE TASK ERROR:", str(e))
+
+        print("TOGGLE TASK ERROR:", str(e))
 
         return jsonify({
             "success": False,
-            "message": "Unable to complete task"
+            "message": "Unable to update task"
         }), 500
