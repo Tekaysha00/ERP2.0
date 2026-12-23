@@ -1,5 +1,4 @@
-
-from datetime import datetime
+from datetime import datetime, date
 from app.extensions import db
 
 
@@ -8,7 +7,6 @@ class StaffTask(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
 
-    # Class name comes directly from Student.classname
     classname = db.Column(db.String(100), nullable=False)
 
     teacher_id = db.Column(
@@ -19,6 +17,12 @@ class StaffTask(db.Model):
 
     header = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text, nullable=False)
+
+    task_date = db.Column(
+        db.Date,
+        nullable=False,
+        default=date.today
+    )
 
     created_at = db.Column(
         db.DateTime,
@@ -33,6 +37,7 @@ class StaffTask(db.Model):
             "teacher_id": self.teacher_id,
             "header": self.header,
             "description": self.description,
+            "task_date": self.task_date.isoformat(),
             "created_at": (
                 self.created_at.isoformat()
                 if self.created_at else None
