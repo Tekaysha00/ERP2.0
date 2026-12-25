@@ -84,8 +84,7 @@ def get_daily_performance():
         # Fetch tasks for selected date and class
         tasks = StaffTask.query.filter(
             StaffTask.classname == classname,
-            StaffTask.created_at >= start_datetime,
-            StaffTask.created_at <= end_datetime
+            StaffTask.task_date == selected_date
         ).order_by(
         StaffTask.id.asc()
         ).all()
