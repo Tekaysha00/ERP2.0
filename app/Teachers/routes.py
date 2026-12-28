@@ -436,44 +436,49 @@ def assign_work():
 @teacher_bp_view.route('/sections', methods=['GET'])
 @jwt_required()
 def get_sections():
-    raw = (request.args.get('classId') or "").strip()
+    try:
+        raw = (request.args.get('classId') or '').strip()
 
-    if not raw:
-        return jsonify({'error': 'classId is required'}), 400
+        if not raw:
+            return jsonify({'error': 'classId is required'}), 400
 
-    # Extract numeric part → works for: Class1, class 1, class1, 1, Class 1
-    m = re.search(r'(\d+)', raw)
-    if not m:
-        return jsonify([]), 200
+        m = re.search(r'(\d+)', raw)
 
-    class_num = m.group(1)
-    classname_db = f"Class {class_num}"    # <-- Normalized class name
+        if not m:
+            return jsonify([]), 200
 
-    print("DEBUG → Looking for classname:", classname_db)
+        class_num = int(m.group(1))
 
-    # Match ANY version in DB
-    possible_matches = [
-        classname_db,           
-        classname_db.lower(),   
-        f"class{class_num}",    
-        f"Class{class_num}",    
-        class_num               
-    ]
+        sections = (
+            db.session.query(Student.section)
+            .filter(
+                db.func.regexp_replace(
+                    db.func.lower(Student.classname),
+                    r'[^0-9]',
+                    '',
+                    'g'
+                ) == str(class_num)
+            )
+            .filter(Student.section.isnot(None))
+            .distinct()
+            .all()
+        )
 
-    print("DEBUG → All match patterns:", possible_matches)
+        section_list = [s[0] for s in sections if s[0]]
 
-    sections = (
-        db.session.query(Student.section)
-        .filter(Student.classname.in_(possible_matches))
-        .distinct()
-        .all()
-    )
+        print("DEBUG class:", class_num)
+        print("DEBUG sections:", section_list)
 
-    section_list = [s[0] for s in sections if s[0]]
+        return jsonify(section_list), 200
 
-    print("DEBUG → Sections found:", section_list)
+    except Exception as e:
+        db.session.rollback()
+        print("GET SECTIONS ERROR:", str(e))
 
-    return jsonify(section_list), 200
+        return jsonify({
+            'error': 'Unable to fetch sections',
+            'details': str(e)
+        }), 500
 
 
 # ---------- get_assignments endpoint (same tolerant matching) ----------
