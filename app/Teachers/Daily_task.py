@@ -7,7 +7,7 @@ from app.models.staff_task_model import StaffTask
 from app.models.student_model import Student
 from app.models.student_behavior_model import StudentBehaviorMark
 from app.models.student_task_model import StudentTaskCompletion
-
+from app.models.teacher_model import Teacher
 
 
 
@@ -154,7 +154,6 @@ def manage_tasks():
 # ==========================================
 # GET: SHOW TEACHER'S DAILY TASKS
 # ==========================================
-
 @staff_task_bp.route("/showtask", methods=["GET"])
 @jwt_required()
 def get_tasks():
@@ -177,13 +176,25 @@ def get_tasks():
             }), 400
 
         try:
-            teacher_id = int(teacher_id)
+            teacher_id = int(str(teacher_id).strip())
         except (ValueError, TypeError):
             return jsonify({
                 "success": False,
                 "message": "Invalid teacher ID"
             }), 400
 
+        # Fetch teacher details
+        teacher = Teacher.query.filter_by(
+            id=teacher_id
+        ).first()
+
+        if not teacher:
+            return jsonify({
+                "success": False,
+                "message": "Teacher not found"
+            }), 404
+
+        # Fetch daily tasks
         tasks = (
             StaffTask.query
             .filter_by(teacher_id=teacher_id)
@@ -193,10 +204,20 @@ def get_tasks():
 
         return jsonify({
             "success": True,
+
+            "teacher": {
+                "id": teacher.id,
+                "name": teacher.fullName,
+                "phone": teacher.mobile,
+                "email": teacher.email
+            },
+
             "total": len(tasks),
+
             "tasks": [
                 task.to_dict() for task in tasks
             ]
+
         }), 200
 
     except Exception as e:
