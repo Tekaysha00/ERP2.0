@@ -587,26 +587,64 @@ def download_file(filename):
 
 
 # --------- view profile details for teacher --------- 
+
 @teacher_bp_view.route('/profile', methods=['GET'])
 @jwt_required()
 def get_teacher_profile():
-    claims = get_jwt() 
-    user_id = get_jwt_identity()
-    teacher_id = claims.get("teacher_id")
+    try:
+        claims = get_jwt()
 
-    teacher = Teacher.query.filter_by(id=teacher_id, user_id=user_id).first()
-    if not teacher:
-        return jsonify({"error": "Teacher not found"}), 404
+        user_id = get_jwt_identity()
+        teacher_id = claims.get("teacher_id")
 
-    return jsonify({
-        "id": teacher.id,
-        "fullName": teacher.fullName,
-        "mobile": teacher.mobile,
-        "email": teacher.email,
-        "dob": teacher.dob,
-        "gender": teacher.gender,
-        "photo": build_teacher_photo_url(teacher)
-    }), 200
+        if not teacher_id:
+            return jsonify({
+                "success": False,
+                "message": "Teacher ID missing in token"
+            }), 401
+
+        # Convert IDs safely
+        try:
+            teacher_id = int(teacher_id)
+        except (ValueError, TypeError):
+            return jsonify({
+                "success": False,
+                "message": "Invalid teacher ID"
+            }), 400
+
+        # user_id column is VARCHAR, so compare as string
+        user_id = str(user_id)
+
+        teacher = Teacher.query.filter(
+            Teacher.id == teacher_id,
+            Teacher.user_id == user_id
+        ).first()
+
+        if not teacher:
+            return jsonify({
+                "success": False,
+                "message": "Teacher not found"
+            }), 404
+
+        return jsonify({
+            "success": True,
+            "id": teacher.id,
+            "fullName": teacher.fullName,
+            "mobile": teacher.mobile,
+            "email": teacher.email,
+            "dob": teacher.dob,
+            "gender": teacher.gender,
+            "photo": build_teacher_photo_url(teacher)
+        }), 200
+
+    except Exception as e:
+        print("TEACHER PROFILE ERROR:", str(e))
+
+        return jsonify({
+            "success": False,
+            "message": "Unable to fetch teacher profile"
+        }), 500
+
 
 
 
