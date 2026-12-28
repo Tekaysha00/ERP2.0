@@ -588,32 +588,25 @@ def download_file(filename):
 
 # --------- view profile details for teacher --------- 
 
+
 @teacher_bp_view.route('/profile', methods=['GET'])
 @jwt_required()
 def get_teacher_profile():
     try:
         claims = get_jwt()
 
-        user_id = get_jwt_identity()
-        teacher_id = claims.get("teacher_id")
+        # Accept both string and integer
+        raw_user_id = get_jwt_identity()
+        raw_teacher_id = claims.get("teacher_id")
 
-        if not teacher_id:
-            return jsonify({
-                "success": False,
-                "message": "Teacher ID missing in token"
-            }), 401
-
-        # Convert IDs safely
         try:
-            teacher_id = int(teacher_id)
+            user_id = int(raw_user_id)
+            teacher_id = int(raw_teacher_id)
         except (ValueError, TypeError):
             return jsonify({
                 "success": False,
-                "message": "Invalid teacher ID"
+                "message": "Invalid user_id or teacher_id"
             }), 400
-
-        # user_id column is VARCHAR, so compare as string
-        user_id = str(user_id)
 
         teacher = Teacher.query.filter(
             Teacher.id == teacher_id,
@@ -639,12 +632,10 @@ def get_teacher_profile():
 
     except Exception as e:
         print("TEACHER PROFILE ERROR:", str(e))
-
         return jsonify({
             "success": False,
             "message": "Unable to fetch teacher profile"
         }), 500
-
 
 
 
